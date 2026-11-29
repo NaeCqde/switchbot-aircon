@@ -1,5 +1,7 @@
 import crypto from 'crypto';
 
+import { fetchRetry } from './http.js';
+
 // Maybe hardcoded into the iOS version of the SwitchBot app
 const clientId = 'pg6fbtxbi7q3o2n4zba852d5lh';
 
@@ -76,12 +78,13 @@ export async function login(
     username: string,
     password: string,
     deviceId: string | null = null,
+    maxWaitMs?: number,
 ): Promise<LoginResult> {
     if (!deviceId) {
         deviceId = crypto.randomUUID().toUpperCase();
     }
 
-    const response = await fetch('https://account.api.switchbot.net/account/api/v2/user/login', {
+    const response = await fetchRetry('login', 'https://account.api.switchbot.net/account/api/v2/user/login', {
         method: 'POST',
         headers: HEADERS,
         body: JSON.stringify({
@@ -97,7 +100,7 @@ export async function login(
             grantType: 'password',
             clientId,
         }),
-    });
+    }, { maxWaitMs });
 
     if (!response.ok) {
         throw new Error(`[ERROR] Failed to login: ${response.status} ${response.statusText}`);
@@ -123,7 +126,8 @@ export async function refreshToken(
     deviceId: string,
     refreshToken: string,
 ): Promise<RefreshTokenResult> {
-    const response = await fetch(
+    const response = await fetchRetry(
+        'refresh token',
         'https://account.api.switchbot.net/account/api/v1/user/token/refresh',
         {
             method: 'POST',
@@ -154,14 +158,14 @@ export async function refreshToken(
     };
 }
 
-export async function getUserInfo(accessToken: string): Promise<UserInfo> {
-    const response = await fetch('https://account.api.switchbot.net/account/api/v1/user/userinfo', {
+export async function getUserInfo(accessToken: string, maxWaitMs?: number): Promise<UserInfo> {
+    const response = await fetchRetry('user info', 'https://account.api.switchbot.net/account/api/v1/user/userinfo', {
         method: 'POST',
         headers: {
             ...HEADERS,
             Authorization: accessToken,
         },
-    });
+    }, { maxWaitMs });
 
     if (!response.ok) {
         throw new Error(

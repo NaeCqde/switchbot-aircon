@@ -1,8 +1,9 @@
 import './settings.js';
 import { Hono } from 'hono';
-import { OpenAPIClient } from 'node-switchbot/dist/api.js';
+import crypto from 'crypto';
 
 import { getUserInfo, HEADERS, login, refreshToken } from './account.js';
+import { COMMAND_MAX_WAIT_MS, fetchRetry } from './http.js';
 
 const [hostname, portStr] = process.env.LISTEN?.split(':') ?? [];
 const port = Number(portStr);
@@ -41,11 +42,51 @@ const MODE_CODE: Record<Mode, number> = {
 
 let loginAt = Date.now();
 let refreshedAt = loginAt;
-let account = await login(email, password);
-const { userId, email: _email } = await getUserInfo(account.accessToken);
+let account = await login(email, password, null, COMMAND_MAX_WAIT_MS);
+const { userId, email: _email } = await getUserInfo(account.accessToken, COMMAND_MAX_WAIT_MS);
 console.info('[INFO] Logged in as ' + _email + ' (' + userId + ')');
 
-const client = new OpenAPIClient(token, secret);
+process.on('uncaughtException', (error) => console.error('[FATAL] uncaughtException:', error));
+process.on('unhandledRejection', (error) => console.error('[FATAL] unhandledRejection:', error));
+
+// SwitchBot Cloud API (OpenAPI v1.1) body statusCode: 100 = success; 161 / 171 = hub offline,
+// 190 = device internal error (these may clear up by themselves, so they are retried).
+const RETRYABLE_CODES = new Set([161, 171, 190]);
+
+function signedHeaders(): Record<string, string> {
+    const t = Date.now().toString();
+    const nonce = crypto.randomUUID();
+    const sign = crypto
+        .createHmac('sha256', secret!)
+        .update(Buffer.from(token + t + nonce, 'utf-8'))
+        .digest('base64');
+    return { Authorization: token!, sign, t, nonce, 'Content-Type': 'application/json; charset=utf8' };
+}
+
+async function sendCommand(command: string, parameter: string): Promise<void> {
+    const response = await fetchRetry(
+        'sendCommand',
+        `https://api.switch-bot.com/v1.1/devices/${deviceId}/commands`,
+        () => ({
+            method: 'POST',
+            headers: signedHeaders(),
+            body: JSON.stringify({ command, parameter, commandType: 'command' }),
+        }),
+        {
+            maxWaitMs: COMMAND_MAX_WAIT_MS,
+            shouldRetry: async (r) => RETRYABLE_CODES.has(((await r.json()) as { statusCode?: number }).statusCode ?? 100),
+        },
+    );
+    if (!response.ok) {
+        throw new Error(`[ERROR] sendCommand failed: ${response.status} ${response.statusText}`);
+    }
+    const json = (await response.json()) as { statusCode: number; message: string };
+    if (json.statusCode !== 100) {
+        throw new Error(`[ERROR] sendCommand failed: statusCode ${json.statusCode}: ${json.message}`);
+    }
+    console.info(`[INFO] sendCommand ${command} ${parameter}: ${json.message}`);
+}
+
 let state: State = await getAirConStatus(true);
 
 async function getAirConStatus(first: boolean = false): Promise<State> {
@@ -62,7 +103,8 @@ async function getAirConStatus(first: boolean = false): Promise<State> {
         }
     }
 
-    const response = await fetch(
+    const response = await fetchRetry(
+        'remoteinfo',
         'https://wonder.ap.api.switchbot.net/homepage/v1/device/remoteinfo',
         {
             method: 'POST',
@@ -105,10 +147,16 @@ function isMode(value: string): value is Mode {
 
 async function applyState() {
     const parameter = `${state.temperature},${MODE_CODE[state.mode]},${state.fanSpeed + 1},${state.power ? 'on' : 'off'}`;
-    return client.sendCommand(deviceId, 'setAll', parameter);
+    return sendCommand('setAll', parameter);
 }
 
 const app = new Hono();
+
+// A failed command must not look like success (the caller would not know to send it again)
+app.onError((error, c) => {
+    console.error('[ERROR] ' + c.req.method + ' ' + c.req.path + ':', error);
+    return c.text(String(error instanceof Error ? error.message : error), 502);
+});
 
 app.get('/', async (c) => {
     try {
