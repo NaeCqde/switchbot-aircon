@@ -43,8 +43,9 @@ const MODE_CODE: Record<Mode, number> = {
 let loginAt = Date.now();
 let refreshedAt = loginAt;
 let account = await login(email, password, null, COMMAND_MAX_WAIT_MS);
-const { userId, email: _email } = await getUserInfo(account.accessToken, COMMAND_MAX_WAIT_MS);
-console.info('[INFO] Logged in as ' + _email + ' (' + userId + ')');
+// The email is a credential: it is never written to the log (docs/SPEC.md), only the user ID is.
+const { userId } = await getUserInfo(account.accessToken, COMMAND_MAX_WAIT_MS);
+console.info('[INFO] Logged in as ' + userId);
 
 process.on('uncaughtException', (error) => console.error('[FATAL] uncaughtException:', error));
 process.on('unhandledRejection', (error) => console.error('[FATAL] unhandledRejection:', error));
@@ -152,9 +153,20 @@ async function applyState() {
 
 const app = new Hono();
 
+// A request path comes from the caller and is decoded by the router: `%0a` in it would put a forged line into the log.
+// Only the validated values are logged (docs/SPEC.md), so every control character is written escaped.
+function escapeForLog(value: string): string {
+    return value.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (c) =>
+        '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'),
+    );
+}
+
 // A failed command must not look like success (the caller would not know to send it again)
 app.onError((error, c) => {
-    console.error('[ERROR] ' + c.req.method + ' ' + c.req.path + ':', error);
+    console.error(
+        '[ERROR] ' + escapeForLog(c.req.method) + ' ' + escapeForLog(c.req.path) + ':',
+        error,
+    );
     return c.text(String(error instanceof Error ? error.message : error), 502);
 });
 
