@@ -21,6 +21,7 @@
         "node-switchbot": "^4.0.7"
     },
     "overrides": {
+        "cross-spawn": "^7.1.0",
         "undici": "^7.30.2"
     }
 }
