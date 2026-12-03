@@ -136,8 +136,9 @@ jobs:
                       --no-extensions --no-skills --no-mcp --no-context-files --no-approve \
                       "$PROMPT"
                   # The agent can also write the runner's file-command files directly: remove them, so
-                  # the next step cannot inherit BASH_ENV (or NODE_OPTIONS) from it.
-                  find "$RUNNER_TEMP/_runner_file_commands" -maxdepth 1 -type f -delete 2>/dev/null || true
+                  # the next step cannot inherit BASH_ENV (or NODE_OPTIONS) from it. Everything is removed,
+                  # not only regular files: the runner follows a symlink placed at the path it reads.
+                  find "$RUNNER_TEMP/_runner_file_commands" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} + 2>/dev/null || true
             # The head is a fix that an earlier run of this job pushed (that run was cancelled by the push): this run only verifies the
             # fix and decides, it changes nothing.
             - name: "Fix of an earlier run: verify and decide (pi, opencode-go deepseek-v4.1-flash)"
@@ -169,7 +170,7 @@ jobs:
                       --tools "read,grep,find,ls,write,bash" \
                       --no-extensions --no-skills --no-mcp --no-context-files --no-approve \
                       "$PROMPT"
-                  find "$RUNNER_TEMP/_runner_file_commands" -maxdepth 1 -type f -delete 2>/dev/null || true
+                  find "$RUNNER_TEMP/_runner_file_commands" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} + 2>/dev/null || true
             - name: Merge if the review found nothing left and the pull request looks finished
               env:
                   GH_TOKEN: ${{ secrets.WEEKLY_SECURITY_TOKEN }}
@@ -312,8 +313,9 @@ jobs:
                     fi
                   done
                   # The agent can write the runner's file-command files directly: remove them, so that
-                  # the next step (the artifact upload) cannot inherit BASH_ENV or NODE_OPTIONS.
-                  find "$RUNNER_TEMP/_runner_file_commands" -maxdepth 1 -type f -delete 2>/dev/null || true
+                  # the next step (the artifact upload) cannot inherit BASH_ENV or NODE_OPTIONS. Everything
+                  # is removed, not only regular files: the runner follows a symlink placed at the path it reads.
+                  find "$RUNNER_TEMP/_runner_file_commands" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} + 2>/dev/null || true
             - name: Keep the comment and the decision for the next job
               if: always()
               uses: actions/upload-artifact@v4
@@ -500,4 +502,4 @@ jobs:
                       --tools "read,grep,find,ls,edit,write,bash" \
                       --no-extensions --no-skills --no-mcp --no-context-files --no-approve \
                       "$PROMPT"
-                  find "$RUNNER_TEMP/_runner_file_commands" -maxdepth 1 -type f -delete 2>/dev/null || true
+                  find "$RUNNER_TEMP/_runner_file_commands" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} + 2>/dev/null || true
