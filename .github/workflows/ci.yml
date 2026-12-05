@@ -18,7 +18,9 @@ on:
             - ".github/dependabot.yml"
             - ".github/workflows/security.yml"
             - "**/.DS_Store"
-        branches: ["**"]
+        # Only a push to main and a pull request run this file: a push to another branch builds nothing, so a stale branch
+        # cannot publish a release from its own old copy of this workflow.
+        branches: ["main"]
         tags:
             - "v*"
     pull_request:
